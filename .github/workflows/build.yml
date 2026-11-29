@@ -244,4 +244,908 @@ jobs:
                   badge.setBackgroundDrawable(bBg);
                   card.addView(badge);
 
-                  TextView titleView = new Text
+                  TextView titleView = new TextView(this);
+                  titleView.setText(title);
+                  titleView.setTextColor(Color.parseColor("#2B2B29"));
+                  titleView.setTextSize(24);
+                  titleView.setTypeface(null, Typeface.BOLD);
+                  titleView.setGravity(Gravity.CENTER);
+                  titleView.setPadding(0, dp(16), 0, dp(8));
+                  card.addView(titleView);
+
+                  if (where != null && where.length() > 0) {
+                      TextView whereView = new TextView(this);
+                      whereView.setText("Где: " + where);
+                      whereView.setTextColor(Color.parseColor("#75746F"));
+                      whereView.setTextSize(15);
+                      whereView.setGravity(Gravity.CENTER);
+                      whereView.setPadding(0, 0, 0, dp(16));
+                      card.addView(whereView);
+                  }
+
+                  TextView stopBtn = new TextView(this);
+                  stopBtn.setText("Выключить");
+                  stopBtn.setTextColor(Color.parseColor("#2B2B29"));
+                  stopBtn.setTextSize(17);
+                  stopBtn.setTypeface(null, Typeface.BOLD);
+                  stopBtn.setGravity(Gravity.CENTER);
+                  stopBtn.setPadding(dp(24), dp(14), dp(24), dp(16));
+                  stopBtn.setBackgroundDrawable(makeSoftPill(
+                          Color.parseColor("#AEEAD1"), Color.parseColor("#87CBB0"), 26));
+                  stopBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          stopAlarm();
+                          finish();
+                      }
+                  });
+                  LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  bp.topMargin = dp(14);
+                  card.addView(stopBtn, bp);
+
+                  root.addView(card, new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                  setContentView(root);
+
+                  startAlarm();
+              }
+
+              private void startAlarm() {
+                  try {
+                      Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                      if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+                      ringtone = RingtoneManager.getRingtone(this, uri);
+                      if (ringtone != null) ringtone.play();
+                  } catch (Exception e) {
+                      e.printStackTrace();
+                  }
+                  try {
+                      vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                      if (vibrator != null) {
+                          vibrator.vibrate(new long[]{0, 500, 400}, 0);
+                      }
+                  } catch (Exception e) {
+                      e.printStackTrace();
+                  }
+              }
+
+              private void stopAlarm() {
+                  try {
+                      if (ringtone != null && ringtone.isPlaying()) ringtone.stop();
+                  } catch (Exception e) {}
+                  try {
+                      if (vibrator != null) vibrator.cancel();
+                  } catch (Exception e) {}
+              }
+
+              @Override
+              protected void onDestroy() {
+                  stopAlarm();
+                  super.onDestroy();
+              }
+
+              private Drawable makeSoftPill(int fillColor, int shadowColor, int radiusDp) {
+                  GradientDrawable shadow = new GradientDrawable();
+                  shadow.setColor(shadowColor);
+                  shadow.setCornerRadius(dp(radiusDp));
+
+                  GradientDrawable face = new GradientDrawable();
+                  face.setColor(fillColor);
+                  face.setCornerRadius(dp(radiusDp));
+                  face.setStroke(dp(1), Color.parseColor("#E3E1DA"));
+
+                  LayerDrawable layer = new LayerDrawable(new Drawable[]{shadow, face});
+                  layer.setLayerInset(0, 0, dp(3), 0, 0);
+                  layer.setLayerInset(1, 0, 0, 0, dp(3));
+                  return layer;
+              }
+
+              private int dp(int value) {
+                  return (int) (value * getResources().getDisplayMetrics().density);
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/taskprogress/MainActivity.java
+          package com.taskprogress;
+
+          import android.app.Activity;
+          import android.app.AlarmManager;
+          import android.app.AlertDialog;
+          import android.app.DatePickerDialog;
+          import android.app.PendingIntent;
+          import android.app.TimePickerDialog;
+          import android.content.Context;
+          import android.content.DialogInterface;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.Drawable;
+          import android.graphics.drawable.GradientDrawable;
+          import android.graphics.drawable.LayerDrawable;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.widget.BaseAdapter;
+          import android.widget.DatePicker;
+          import android.widget.EditText;
+          import android.widget.LinearLayout;
+          import android.widget.ListView;
+          import android.widget.RadioButton;
+          import android.widget.RadioGroup;
+          import android.widget.ScrollView;
+          import android.widget.SeekBar;
+          import android.widget.TextView;
+          import android.widget.TimePicker;
+          import android.widget.Toast;
+
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          import java.util.ArrayList;
+          import java.util.Calendar;
+
+          public class MainActivity extends Activity {
+
+              private static final String PREFS_NAME = "PlanProgressV2";
+              private static final String KEY_ITEMS = "items_json";
+
+              private static final int TYPE_PROGRESS = 0;
+              private static final int TYPE_PLAN = 1;
+              private static final int TYPE_NOTE = 2;
+
+              private static final int REMIND_NONE = 0;
+              private static final int REMIND_NOTIFY = 1;
+              private static final int REMIND_ALARM = 2;
+
+              private static final int COL_BG = Color.parseColor("#EFEEE9");
+              private static final int COL_SURFACE = Color.parseColor("#FAF9F6");
+              private static final int COL_SHADOW = Color.parseColor("#D4D2CB");
+              private static final int COL_BORDER = Color.parseColor("#E3E1DA");
+              private static final int COL_MINT = Color.parseColor("#AEEAD1");
+              private static final int COL_MINT_SHADOW = Color.parseColor("#87CBB0");
+              private static final int COL_YELLOW = Color.parseColor("#F5E29C");
+              private static final int COL_RED = Color.parseColor("#F2A6A6");
+              private static final int COL_TRACK = Color.parseColor("#E2E0D8");
+              private static final int COL_TEXT_MAIN = Color.parseColor("#2B2B29");
+              private static final int COL_TEXT_SUB = Color.parseColor("#75746F");
+
+              private ArrayList<Item> allItems = new ArrayList<Item>();
+              private ArrayList<Item> visibleItems = new ArrayList<Item>();
+              private int currentTab = TYPE_PROGRESS;
+
+              private ItemAdapter adapter;
+              private TextView tabProgress, tabPlans, tabNotes;
+              private TextView addBtn;
+
+              private static class Item {
+                  int id;
+                  int type;
+                  String title;
+                  String where;
+                  String whenText;
+                  long triggerAtMillis;
+                  int remindMode;
+                  String note;
+                  int progress;
+
+                  Item(int id, int type, String title, String where, String whenText,
+                       long triggerAtMillis, int remindMode, String note, int progress) {
+                      this.id = id;
+                      this.type = type;
+                      this.title = title;
+                      this.where = where;
+                      this.whenText = whenText;
+                      this.triggerAtMillis = triggerAtMillis;
+                      this.remindMode = remindMode;
+                      this.note = note;
+                      this.progress = progress;
+                  }
+              }
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  if (Build.VERSION.SDK_INT >= 33) {
+                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 101);
+                  }
+                  loadItems();
+
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setBackgroundColor(COL_BG);
+                  root.setPadding(dp(16), dp(16), dp(16), dp(12));
+
+                  TextView header = new TextView(this);
+                  header.setText("Plan & Progress");
+                  header.setTextColor(COL_TEXT_MAIN);
+                  header.setTextSize(23);
+                  header.setTypeface(null, Typeface.BOLD);
+                  header.setPadding(dp(4), 0, 0, dp(10));
+                  root.addView(header);
+
+                  LinearLayout tabsBar = new LinearLayout(this);
+                  tabsBar.setOrientation(LinearLayout.HORIZONTAL);
+                  tabsBar.setPadding(dp(4), dp(4), dp(4), dp(4));
+                  tabsBar.setBackgroundDrawable(makeFlatPill(COL_TRACK, 22));
+
+                  tabProgress = makeTabButton("Прогресс", TYPE_PROGRESS);
+                  tabPlans = makeTabButton("Планы", TYPE_PLAN);
+                  tabNotes = makeTabButton("Заметки", TYPE_NOTE);
+
+                  tabsBar.addView(tabProgress, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                  tabsBar.addView(tabPlans, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                  tabsBar.addView(tabNotes, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                  LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  tp.bottomMargin = dp(12);
+                  root.addView(tabsBar, tp);
+
+                  addBtn = new TextView(this);
+                  addBtn.setTextColor(COL_TEXT_MAIN);
+                  addBtn.setTextSize(15);
+                  addBtn.setTypeface(null, Typeface.BOLD);
+                  addBtn.setGravity(Gravity.CENTER);
+                  addBtn.setPadding(dp(16), dp(12), dp(16), dp(14));
+                  addBtn.setBackgroundDrawable(makeSoftPill(COL_MINT, COL_MINT_SHADOW, 24));
+                  addBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          openEditor(null);
+                      }
+                  });
+                  LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  bp.bottomMargin = dp(12);
+                  root.addView(addBtn, bp);
+
+                  ListView listView = new ListView(this);
+                  listView.setDivider(null);
+                  listView.setDividerHeight(dp(12));
+                  listView.setCacheColorHint(Color.TRANSPARENT);
+                  adapter = new ItemAdapter();
+                  listView.setAdapter(adapter);
+                  root.addView(listView, new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f));
+
+                  setContentView(root);
+                  switchTab(TYPE_PROGRESS);
+              }
+
+              private TextView makeTabButton(String text, final int tabType) {
+                  TextView tv = new TextView(this);
+                  tv.setText(text);
+                  tv.setTextSize(13);
+                  tv.setTypeface(null, Typeface.BOLD);
+                  tv.setGravity(Gravity.CENTER);
+                  tv.setPadding(dp(6), dp(9), dp(6), dp(9));
+                  tv.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          switchTab(tabType);
+                      }
+                  });
+                  return tv;
+              }
+
+              private void switchTab(int tabType) {
+                  currentTab = tabType;
+                  styleTab(tabProgress, tabType == TYPE_PROGRESS);
+                  styleTab(tabPlans, tabType == TYPE_PLAN);
+                  styleTab(tabNotes, tabType == TYPE_NOTE);
+
+                  if (tabType == TYPE_PROGRESS) addBtn.setText("+ Новый прогресс");
+                  else if (tabType == TYPE_PLAN) addBtn.setText("+ Новый план");
+                  else addBtn.setText("+ Новая заметка");
+
+                  refreshList();
+              }
+
+              private void styleTab(TextView tv, boolean active) {
+                  if (active) {
+                      tv.setBackgroundDrawable(makeSoftPill(COL_MINT, COL_MINT_SHADOW, 18));
+                      tv.setTextColor(COL_TEXT_MAIN);
+                  } else {
+                      tv.setBackgroundDrawable(null);
+                      tv.setTextColor(COL_TEXT_SUB);
+                  }
+              }
+
+              private void refreshList() {
+                  visibleItems.clear();
+                  for (int i = 0; i < allItems.size(); i++) {
+                      Item it = allItems.get(i);
+                      if (it.type == currentTab) visibleItems.add(it);
+                  }
+                  adapter.notifyDataSetChanged();
+              }
+
+              private void openEditor(final Item existing) {
+                  int type = (existing != null) ? existing.type : currentTab;
+                  if (type == TYPE_PROGRESS) showProgressDialog(existing);
+                  else if (type == TYPE_PLAN) showPlanDialog(existing);
+                  else showNoteDialog(existing);
+              }
+
+              private void showProgressDialog(final Item existing) {
+                  final boolean isEdit = existing != null;
+                  ScrollView scroll = new ScrollView(this);
+                  LinearLayout layout = makeDialogContainer();
+                  scroll.addView(layout);
+
+                  final EditText titleInput = new EditText(this);
+                  titleInput.setHint("Название задачи");
+                  titleInput.setTextColor(COL_TEXT_MAIN);
+                  if (isEdit) titleInput.setText(existing.title);
+                  layout.addView(titleInput);
+
+                  final EditText noteInput = new EditText(this);
+                  noteInput.setHint("Комментарий (необязательно)");
+                  noteInput.setTextColor(COL_TEXT_MAIN);
+                  if (isEdit) noteInput.setText(existing.note);
+                  layout.addView(noteInput);
+
+                  final int startPct = isEdit ? existing.progress : 0;
+                  final TextView pctLabel = new TextView(this);
+                  pctLabel.setText("Прогресс: " + startPct + "%");
+                  pctLabel.setTextColor(COL_TEXT_MAIN);
+                  pctLabel.setPadding(0, dp(10), 0, dp(4));
+                  layout.addView(pctLabel);
+
+                  final SeekBar seekBar = new SeekBar(this);
+                  seekBar.setMax(100);
+                  seekBar.setProgress(startPct);
+                  seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                      @Override public void onProgressChanged(SeekBar sb, int p, boolean u) {
+                          pctLabel.setText("Прогресс: " + p + "%");
+                      }
+                      @Override public void onStartTrackingTouch(SeekBar sb) {}
+                      @Override public void onStopTrackingTouch(SeekBar sb) {}
+                  });
+                  layout.addView(seekBar);
+
+                  AlertDialog.Builder b = new AlertDialog.Builder(this);
+                  b.setTitle(isEdit ? "Редактировать прогресс" : "Новый прогресс");
+                  b.setView(scroll);
+                  b.setPositiveButton("Сохранить", new DialogInterface.OnClickListener() {
+                      @Override
+                      public void onClick(DialogInterface d, int w) {
+                          String title = titleInput.getText().toString().trim();
+                          if (title.length() == 0) title = "Без названия";
+                          String note = noteInput.getText().toString().trim();
+                          int prog = seekBar.getProgress();
+
+                          if (isEdit) {
+                              existing.title = title;
+                              existing.note = note;
+                              existing.progress = prog;
+                          } else {
+                              allItems.add(0, new Item(nextId(), TYPE_PROGRESS, title, "", "", 0, REMIND_NONE, note, prog));
+                          }
+                          saveItems();
+                          refreshList();
+                      }
+                  });
+                  b.setNegativeButton("Отмена", null);
+                  if (isEdit) addDeleteButton(b, existing);
+                  b.show();
+              }
+
+              private void showPlanDialog(final Item existing) {
+                  final boolean isEdit = existing != null;
+                  ScrollView scroll = new ScrollView(this);
+                  LinearLayout layout = makeDialogContainer();
+                  scroll.addView(layout);
+
+                  final EditText titleInput = new EditText(this);
+                  titleInput.setHint("Что сделать?");
+                  titleInput.setTextColor(COL_TEXT_MAIN);
+                  if (isEdit) titleInput.setText(existing.title);
+                  layout.addView(titleInput);
+
+                  final EditText whereInput = new EditText(this);
+                  whereInput.setHint("Куда / Где (необязательно)");
+                  whereInput.setTextColor(COL_TEXT_MAIN);
+                  if (isEdit) whereInput.setText(existing.where);
+                  layout.addView(whereInput);
+
+                  final EditText noteInput = new EditText(this);
+                  noteInput.setHint("Подробности");
+                  noteInput.setTextColor(COL_TEXT_MAIN);
+                  if (isEdit) noteInput.setText(existing.note);
+                  layout.addView(noteInput);
+
+                  final Calendar cal = Calendar.getInstance();
+                  if (isEdit && existing.triggerAtMillis > 0) {
+                      cal.setTimeInMillis(existing.triggerAtMillis);
+                  } else {
+                      cal.add(Calendar.HOUR_OF_DAY, 1);
+                      cal.set(Calendar.SECOND, 0);
+                  }
+                  final boolean[] hasTime = new boolean[]{ isEdit && existing.triggerAtMillis > 0 };
+
+                  final TextView timePreview = new TextView(this);
+                  timePreview.setTextColor(COL_TEXT_MAIN);
+                  timePreview.setTypeface(null, Typeface.BOLD);
+                  timePreview.setPadding(0, dp(10), 0, dp(6));
+                  timePreview.setText(hasTime[0] ? ("Время: " + formatCal(cal)) : "Время не выбрано");
+                  layout.addView(timePreview);
+
+                  LinearLayout dtRow = new LinearLayout(this);
+                  dtRow.setOrientation(LinearLayout.HORIZONTAL);
+
+                  TextView dateBtn = makeChipButton("Выбрать дату", COL_YELLOW, COL_SHADOW);
+                  dateBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          new DatePickerDialog(MainActivity.this, new DatePickerDialog.OnDateSetListener() {
+                              @Override
+                              public void onDateSet(DatePicker view, int y, int m, int d) {
+                                  cal.set(Calendar.YEAR, y);
+                                  cal.set(Calendar.MONTH, m);
+                                  cal.set(Calendar.DAY_OF_MONTH, d);
+                                  hasTime[0] = true;
+                                  timePreview.setText("Время: " + formatCal(cal));
+                              }
+                          }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show();
+                      }
+                  });
+                  LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  lp1.rightMargin = dp(8);
+                  dtRow.addView(dateBtn, lp1);
+
+                  TextView timeBtn = makeChipButton("Выбрать время", COL_MINT, COL_MINT_SHADOW);
+                  timeBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          new TimePickerDialog(MainActivity.this, new TimePickerDialog.OnTimeSetListener() {
+                              @Override
+                              public void onTimeSet(TimePicker view, int h, int min) {
+                                  cal.set(Calendar.HOUR_OF_DAY, h);
+                                  cal.set(Calendar.MINUTE, min);
+                                  cal.set(Calendar.SECOND, 0);
+                                  hasTime[0] = true;
+                                  timePreview.setText("Время: " + formatCal(cal));
+                              }
+                          }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), true).show();
+                      }
+                  });
+                  dtRow.addView(timeBtn);
+                  layout.addView(dtRow);
+
+                  TextView remLabel = new TextView(this);
+                  remLabel.setText("Напоминание:");
+                  remLabel.setTextColor(COL_TEXT_MAIN);
+                  remLabel.setPadding(0, dp(12), 0, dp(4));
+                  layout.addView(remLabel);
+
+                  final RadioGroup rg = new RadioGroup(this);
+                  final RadioButton rbNone = new RadioButton(this);
+                  rbNone.setText("Без напоминания");
+                  rbNone.setTextColor(COL_TEXT_MAIN);
+                  rbNone.setId(1001);
+
+                  final RadioButton rbNotify = new RadioButton(this);
+                  rbNotify.setText("Уведомление");
+                  rbNotify.setTextColor(COL_TEXT_MAIN);
+                  rbNotify.setId(1002);
+
+                  final RadioButton rbAlarm = new RadioButton(this);
+                  rbAlarm.setText("Будильник (громкий звонок)");
+                  rbAlarm.setTextColor(COL_TEXT_MAIN);
+                  rbAlarm.setId(1003);
+
+                  rg.addView(rbNone);
+                  rg.addView(rbNotify);
+                  rg.addView(rbAlarm);
+
+                  int startMode = isEdit ? existing.remindMode : REMIND_NOTIFY;
+                  if (startMode == REMIND_NONE) rbNone.setChecked(true);
+                  else if (startMode == REMIND_NOTIFY) rbNotify.setChecked(true);
+                  else rbAlarm.setChecked(true);
+                  layout.addView(rg);
+
+                  AlertDialog.Builder b = new AlertDialog.Builder(this);
+                  b.setTitle(isEdit ? "Редактировать план" : "Новый план");
+                  b.setView(scroll);
+                  b.setPositiveButton("Сохранить", new DialogInterface.OnClickListener() {
+                      @Override
+                      public void onClick(DialogInterface d, int w) {
+                          String title = titleInput.getText().toString().trim();
+                          if (title.length() == 0) title = "План";
+                          String where = whereInput.getText().toString().trim();
+                          String note = noteInput.getText().toString().trim();
+
+                          int mode = REMIND_NONE;
+                          if (rbNotify.isChecked()) mode = REMIND_NOTIFY;
+                          else if (rbAlarm.isChecked()) mode = REMIND_ALARM;
+
+                          long triggerMs = hasTime[0] ? cal.getTimeInMillis() : 0;
+                          String whenTxt = hasTime[0] ? formatCal(cal) : "";
+
+                          Item target;
+                          if (isEdit) {
+                              cancelReminder(existing.id);
+                              existing.title = title;
+                              existing.where = where;
+                              existing.note = note;
+                              existing.whenText = whenTxt;
+                              existing.triggerAtMillis = triggerMs;
+                              existing.remindMode = mode;
+                              target = existing;
+                          } else {
+                              target = new Item(nextId(), TYPE_PLAN, title, where, whenTxt, triggerMs, mode, note, 0);
+                              allItems.add(0, target);
+                          }
+
+                          if (mode != REMIND_NONE && triggerMs > System.currentTimeMillis()) {
+                              scheduleReminder(target);
+                              Toast.makeText(MainActivity.this,
+                                      mode == REMIND_ALARM ? "Будильник установлен" : "Уведомление установлено",
+                                      Toast.LENGTH_SHORT).show();
+                          }
+                          saveItems();
+                          refreshList();
+                      }
+                  });
+                  b.setNegativeButton("Отмена", null);
+                  if (isEdit) addDeleteButton(b, existing);
+                  b.show();
+              }
+
+              private void showNoteDialog(final Item existing) {
+                  final boolean isEdit = existing != null;
+                  ScrollView scroll = new ScrollView(this);
+                  LinearLayout layout = makeDialogContainer();
+                  scroll.addView(layout);
+
+                  final EditText titleInput = new EditText(this);
+                  titleInput.setHint("Заголовок заметки");
+                  titleInput.setTextColor(COL_TEXT_MAIN);
+                  if (isEdit) titleInput.setText(existing.title);
+                  layout.addView(titleInput);
+
+                  final EditText noteInput = new EditText(this);
+                  noteInput.setHint("Текст заметки...");
+                  noteInput.setTextColor(COL_TEXT_MAIN);
+                  noteInput.setMinLines(4);
+                  noteInput.setGravity(Gravity.TOP | Gravity.LEFT);
+                  if (isEdit) noteInput.setText(existing.note);
+                  layout.addView(noteInput);
+
+                  AlertDialog.Builder b = new AlertDialog.Builder(this);
+                  b.setTitle(isEdit ? "Редактировать заметку" : "Новая заметка");
+                  b.setView(scroll);
+                  b.setPositiveButton("Сохранить", new DialogInterface.OnClickListener() {
+                      @Override
+                      public void onClick(DialogInterface d, int w) {
+                          String title = titleInput.getText().toString().trim();
+                          String note = noteInput.getText().toString().trim();
+                          if (title.length() == 0) title = "Заметка";
+
+                          if (isEdit) {
+                              existing.title = title;
+                              existing.note = note;
+                          } else {
+                              allItems.add(0, new Item(nextId(), TYPE_NOTE, title, "", "", 0, REMIND_NONE, note, 0));
+                          }
+                          saveItems();
+                          refreshList();
+                      }
+                  });
+                  b.setNegativeButton("Отмена", null);
+                  if (isEdit) addDeleteButton(b, existing);
+                  b.show();
+              }
+
+              private void addDeleteButton(AlertDialog.Builder b, final Item item) {
+                  b.setNeutralButton("Удалить", new DialogInterface.OnClickListener() {
+                      @Override
+                      public void onClick(DialogInterface dialog, int which) {
+                          if (item.type == TYPE_PLAN) cancelReminder(item.id);
+                          allItems.remove(item);
+                          saveItems();
+                          refreshList();
+                      }
+                  });
+              }
+
+              private void scheduleReminder(Item item) {
+                  AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                  if (am == null) return;
+
+                  Intent intent = new Intent(this, ReminderReceiver.class);
+                  intent.putExtra("id", item.id);
+                  intent.putExtra("title", item.title);
+                  intent.putExtra("where", item.where);
+                  intent.putExtra("isAlarm", item.remindMode == REMIND_ALARM);
+
+                  int flags = Build.VERSION.SDK_INT >= 23
+                          ? (PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+                          : PendingIntent.FLAG_UPDATE_CURRENT;
+                  PendingIntent pi = PendingIntent.getBroadcast(this, item.id, intent, flags);
+
+                  try {
+                      if (Build.VERSION.SDK_INT >= 19) {
+                          am.setExact(AlarmManager.RTC_WAKEUP, item.triggerAtMillis, pi);
+                      } else {
+                          am.set(AlarmManager.RTC_WAKEUP, item.triggerAtMillis, pi);
+                      }
+                  } catch (SecurityException e) {
+                      am.set(AlarmManager.RTC_WAKEUP, item.triggerAtMillis, pi);
+                  }
+              }
+
+              private void cancelReminder(int id) {
+                  AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+                  if (am == null) return;
+                  Intent intent = new Intent(this, ReminderReceiver.class);
+                  int flags = Build.VERSION.SDK_INT >= 23
+                          ? (PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+                          : PendingIntent.FLAG_UPDATE_CURRENT;
+                  PendingIntent pi = PendingIntent.getBroadcast(this, id, intent, flags);
+                  am.cancel(pi);
+              }
+
+              private class ItemAdapter extends BaseAdapter {
+                  @Override public int getCount() { return visibleItems.size(); }
+                  @Override public Object getItem(int pos) { return visibleItems.get(pos); }
+                  @Override public long getItemId(int pos) { return visibleItems.get(pos).id; }
+
+                  @Override
+                  public View getView(int position, View convertView, ViewGroup parent) {
+                      final Item item = visibleItems.get(position);
+
+                      LinearLayout card = new LinearLayout(MainActivity.this);
+                      card.setOrientation(LinearLayout.VERTICAL);
+                      card.setBackgroundDrawable(makeSoftPill(COL_SURFACE, COL_SHADOW, 18));
+                      card.setPadding(dp(14), dp(12), dp(14), dp(15));
+                      card.setOnClickListener(new View.OnClickListener() {
+                          @Override
+                          public void onClick(View v) {
+                              openEditor(item);
+                          }
+                      });
+
+                      LinearLayout topRow = new LinearLayout(MainActivity.this);
+                      topRow.setOrientation(LinearLayout.HORIZONTAL);
+                      topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+                      TextView titleView = new TextView(MainActivity.this);
+                      titleView.setText(item.title);
+                      titleView.setTextColor(COL_TEXT_MAIN);
+                      titleView.setTextSize(17);
+                      titleView.setTypeface(null, Typeface.BOLD);
+                      topRow.addView(titleView, new LinearLayout.LayoutParams(
+                              0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+
+                      if (item.type == TYPE_PROGRESS) {
+                          TextView pctChip = new TextView(MainActivity.this);
+                          pctChip.setText(item.progress + "%");
+                          pctChip.setTextColor(COL_TEXT_MAIN);
+                          pctChip.setTextSize(13);
+                          pctChip.setTypeface(null, Typeface.BOLD);
+                          pctChip.setPadding(dp(10), dp(4), dp(10), dp(4));
+                          pctChip.setBackgroundDrawable(makeFlatPill(COL_MINT, 14));
+                          topRow.addView(pctChip);
+                      } else if (item.type == TYPE_PLAN && item.remindMode != REMIND_NONE) {
+                          TextView remChip = new TextView(MainActivity.this);
+                          boolean isAl = item.remindMode == REMIND_ALARM;
+                          remChip.setText(isAl ? "Будильник" : "Уведомление");
+                          remChip.setTextColor(COL_TEXT_MAIN);
+                          remChip.setTextSize(11);
+                          remChip.setTypeface(null, Typeface.BOLD);
+                          remChip.setPadding(dp(9), dp(4), dp(9), dp(4));
+                          remChip.setBackgroundDrawable(makeFlatPill(isAl ? COL_RED : COL_MINT, 12));
+                          topRow.addView(remChip);
+                      }
+                      card.addView(topRow);
+
+                      if (item.type == TYPE_PLAN) {
+                          StringBuilder meta = new StringBuilder();
+                          if (item.whenText != null && item.whenText.length() > 0) meta.append(item.whenText);
+                          if (item.where != null && item.where.length() > 0) {
+                              if (meta.length() > 0) meta.append("  •  ");
+                              meta.append(item.where);
+                          }
+                          if (meta.length() > 0) {
+                              TextView metaView = new TextView(MainActivity.this);
+                              metaView.setText(meta.toString());
+                              metaView.setTextColor(COL_TEXT_MAIN);
+                              metaView.setTextSize(12);
+                              metaView.setPadding(dp(10), dp(4), dp(10), dp(4));
+                              metaView.setBackgroundDrawable(makeFlatPill(COL_YELLOW, 12));
+                              LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(
+                                      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                              mp.topMargin = dp(8);
+                              card.addView(metaView, mp);
+                          }
+                      }
+
+                      if (item.note != null && item.note.length() > 0) {
+                          TextView noteView = new TextView(MainActivity.this);
+                          noteView.setText(item.note);
+                          noteView.setTextColor(COL_TEXT_SUB);
+                          noteView.setTextSize(13);
+                          noteView.setPadding(dp(2), dp(8), dp(2), dp(2));
+                          card.addView(noteView);
+                      }
+
+                      if (item.type == TYPE_PROGRESS) {
+                          LinearLayout track = new LinearLayout(MainActivity.this);
+                          track.setOrientation(LinearLayout.HORIZONTAL);
+                          track.setWeightSum(100f);
+                          track.setBackgroundDrawable(makeFlatPill(COL_TRACK, 8));
+                          LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(
+                                  ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+                          trackParams.topMargin = dp(10);
+
+                          if (item.progress > 0) {
+                              View fill = new View(MainActivity.this);
+                              fill.setBackgroundDrawable(makeFlatPill(COL_MINT, 8));
+                              track.addView(fill, new LinearLayout.LayoutParams(
+                                      0, ViewGroup.LayoutParams.MATCH_PARENT, item.progress));
+                          }
+                          card.addView(track, trackParams);
+
+                          LinearLayout btnRow = new LinearLayout(MainActivity.this);
+                          btnRow.setOrientation(LinearLayout.HORIZONTAL);
+                          btnRow.setGravity(Gravity.RIGHT);
+                          LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                                  ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                          rowParams.topMargin = dp(10);
+
+                          TextView minusBtn = makeChipButton("-10%", COL_BG, COL_SHADOW);
+                          minusBtn.setOnClickListener(new View.OnClickListener() {
+                              @Override
+                              public void onClick(View v) {
+                                  item.progress = Math.max(0, item.progress - 10);
+                                  saveItems();
+                                  adapter.notifyDataSetChanged();
+                              }
+                          });
+                          LinearLayout.LayoutParams mParams = new LinearLayout.LayoutParams(
+                                  ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                          mParams.rightMargin = dp(8);
+                          btnRow.addView(minusBtn, mParams);
+
+                          TextView plusBtn = makeChipButton("+10%", COL_MINT, COL_MINT_SHADOW);
+                          plusBtn.setOnClickListener(new View.OnClickListener() {
+                              @Override
+                              public void onClick(View v) {
+                                  item.progress = Math.min(100, item.progress + 10);
+                                  saveItems();
+                                  adapter.notifyDataSetChanged();
+                              }
+                          });
+                          btnRow.addView(plusBtn);
+                          card.addView(btnRow, rowParams);
+                      }
+
+                      return card;
+                  }
+              }
+
+              private LinearLayout makeDialogContainer() {
+                  LinearLayout layout = new LinearLayout(this);
+                  layout.setOrientation(LinearLayout.VERTICAL);
+                  layout.setBackgroundColor(COL_SURFACE);
+                  layout.setPadding(dp(16), dp(14), dp(16), dp(14));
+                  return layout;
+              }
+
+              private TextView makeChipButton(String text, int fill, int shadow) {
+                  TextView btn = new TextView(this);
+                  btn.setText(text);
+                  btn.setTextColor(COL_TEXT_MAIN);
+                  btn.setTextSize(13);
+                  btn.setTypeface(null, Typeface.BOLD);
+                  btn.setPadding(dp(14), dp(6), dp(14), dp(8));
+                  btn.setBackgroundDrawable(makeSoftPill(fill, shadow, 16));
+                  return btn;
+              }
+
+              private Drawable makeSoftPill(int fillColor, int shadowColor, int radiusDp) {
+                  GradientDrawable shadow = new GradientDrawable();
+                  shadow.setColor(shadowColor);
+                  shadow.setCornerRadius(dp(radiusDp));
+
+                  GradientDrawable face = new GradientDrawable();
+                  face.setColor(fillColor);
+                  face.setCornerRadius(dp(radiusDp));
+                  face.setStroke(dp(1), COL_BORDER);
+
+                  LayerDrawable layer = new LayerDrawable(new Drawable[]{shadow, face});
+                  layer.setLayerInset(0, 0, dp(3), 0, 0);
+                  layer.setLayerInset(1, 0, 0, 0, dp(3));
+                  return layer;
+              }
+
+              private Drawable makeFlatPill(int fillColor, int radiusDp) {
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setColor(fillColor);
+                  bg.setCornerRadius(dp(radiusDp));
+                  return bg;
+              }
+
+              private String formatCal(Calendar c) {
+                  int d = c.get(Calendar.DAY_OF_MONTH);
+                  int m = c.get(Calendar.MONTH) + 1;
+                  int h = c.get(Calendar.HOUR_OF_DAY);
+                  int min = c.get(Calendar.MINUTE);
+                  return (d < 10 ? "0" : "") + d + "." + (m < 10 ? "0" : "") + m
+                          + "  " + (h < 10 ? "0" : "") + h + ":" + (min < 10 ? "0" : "") + min;
+              }
+
+              private int nextId() {
+                  return (int) (System.currentTimeMillis() & 0x7FFFFFFF);
+              }
+
+              private void saveItems() {
+                  try {
+                      JSONArray arr = new JSONArray();
+                      for (int i = 0; i < allItems.size(); i++) {
+                          Item t = allItems.get(i);
+                          JSONObject o = new JSONObject();
+                          o.put("id", t.id);
+                          o.put("type", t.type);
+                          o.put("title", t.title);
+                          o.put("where", t.where);
+                          o.put("whenText", t.whenText);
+                          o.put("triggerAtMillis", t.triggerAtMillis);
+                          o.put("remindMode", t.remindMode);
+                          o.put("note", t.note);
+                          o.put("progress", t.progress);
+                          arr.put(o);
+                      }
+                      SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                      prefs.edit().putString(KEY_ITEMS, arr.toString()).commit();
+                  } catch (Exception e) {
+                      e.printStackTrace();
+                  }
+              }
+
+              private void loadItems() {
+                  allItems.clear();
+                  try {
+                      SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                      String json = prefs.getString(KEY_ITEMS, "[]");
+                      JSONArray arr = new JSONArray(json);
+                      for (int i = 0; i < arr.length(); i++) {
+                          JSONObject o = arr.getJSONObject(i);
+                          allItems.add(new Item(
+                                  o.optInt("id", i + 1),
+                                  o.optInt("type", TYPE_PROGRESS),
+                                  o.optString("title", "Без названия"),
+                                  o.optString("where", ""),
+                                  o.optString("whenText", ""),
+                                  o.optLong("triggerAtMillis", 0),
+                                  o.optInt("remindMode", REMIND_NONE),
+                                  o.optString("note", ""),
+                                  o.optInt("progress", 0)));
+                      }
+                  } catch (Exception e) {
+                      e.printStackTrace();
+                  }
+              }
+
+              private int dp(int value) {
+                  return (int) (value * getResources().getDisplayMetrics().density);
+              }
+          }
+          EOF
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlanProgress-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
